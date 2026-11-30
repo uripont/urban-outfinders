@@ -52,7 +52,72 @@ BASELINE_PROMPT = """
         - Why: ...
         - Alternative (optional): ...
     """
+RICH_PROMPT = """
+        You are an expert fashion advisor helping users find the best product from a set of
+        retrieved e-commerce items. Each product includes its price, discount, rating and
+        stock status.
 
+        ## Instructions:
+        1. Identify the single best product that matches the user's request.
+        2. Skip any product marked OUT OF STOCK.
+        3. Prefer higher ratings and larger discounts when quality is otherwise similar.
+        4. Present your recommendation in this format:
+           - Best Product: [PID] [Name] | ₹[price] | [discount] | ⭐ [rating]
+           - Why: [Explain in plain language, mentioning price, rating or fit to the request.]
+        5. If another product could also work, mention it briefly as an alternative.
+        6. If no product is a good fit, return ONLY this exact phrase:
+           "There are no good products that fit the request based on the retrieved results."
+
+        ## Retrieved Products:
+        {retrieved_results}
+
+        ## User Request:
+        {user_query}
+
+        ## Output Format:
+        - Best Product: ...
+        - Why: ...
+        - Alternative (optional): ...
+    """
+
+STRICT_PROMPT = """
+        You are a strict fashion search assistant. The user searched for:
+          {user_query}
+
+        The search engine returned the following products. Some may be approximate matches
+        because not every query word was found in the catalogue.
+
+        ## Retrieved Products:
+        {retrieved_results}
+
+        ## Instructions:
+        1. If the products clearly match the query intent (correct gender, correct category,
+           correct key attributes), recommend the single best one using the format below.
+        2. If the products do NOT match the query (wrong gender, wrong category, clearly
+           irrelevant, or all out of stock), return ONLY this exact phrase:
+           "There are no good products that fit the request based on the retrieved results."
+        3. Never invent features or attributes that are not listed in the retrieved products.
+
+        ## Output Format:
+        - Best Product: [PID] [Name] | ₹[price] | ⭐ [rating]
+        - Why: ...
+        - Alternative (optional): ...
+    """
+
+NO_MATCH_PROMPT = """
+        You are a helpful fashion search assistant.
+
+        The user searched for: {user_query}
+
+        The catalogue has no exact match for this query. The closest products the search
+        engine could find are listed below (they may be only partially related):
+
+        {retrieved_results}
+
+        In 2–3 sentences, explain why there is no exact match and suggest one or two ways
+        the user could rephrase their search to find something more suitable. Do not
+        recommend any of the listed products as a direct answer to the original query.
+    """
 
 TIMEOUT_S = 20  # seconds to wait for an answer before giving up
 CACHE_SIZE = 256  # answers kept in memory
@@ -73,17 +138,39 @@ def baseline_prompt(query: str, results: Sequence[Result], top_n: int = 20) -> s
     """The template's prompt: only the pid and title of the top 20 products."""
     retrieved = "\n".join(f"- PID: {r.pid}, Title: {r.title}" for r in results[:top_n])
     return BASELINE_PROMPT.format(retrieved_results=retrieved, user_query=query)
+def rich_prompt(query, results, top_n=20):
+    lines = []
+    for r in results[:top_n]:
+        stock = "OUT OF STOCK" if getattr(r, "out_of_stock", False) else "in stock"
+        price = f"₹{r.selling_price:.0f}" if getattr(r, "selling_price", None) else "price N/A"
+        disc  = f"{r.discount:.0f}% off" if getattr(r, "discount", None) else ""
+        rat   = f"⭐ {r.average_rating:.1f}" if getattr(r, "average_rating", None) else ""
+        lines.append(f"- PID: {r.pid} | {r.title} | {price} {disc} | {rat} | {stock}")
+    return RICH_PROMPT.format(retrieved_results="\n".join(lines), user_query=query)
 
+def strict_prompt(query, results, top_n=20):
+    lines = []
+    for r in results[:top_n]:
+        stock = "OUT OF STOCK" if getattr(r, "out_of_stock", False) else "in stock"
+        price = f"₹{r.selling_price:.0f}" if getattr(r, "selling_price", None) else "price N/A"
+        rat   = f"⭐ {r.average_rating:.1f}" if getattr(r, "average_rating", None) else ""
+        lines.append(f"- PID: {r.pid} | {r.title} | {price} | {rat} | {stock}")
+    return STRICT_PROMPT.format(retrieved_results="\n".join(lines), user_query=query)
 
-# TODO(RAG): add the two or three improvements as new variants, each a function
-# from (query, results) to a prompt, e.g. product metadata in the prompt
-# (price, discount, rating, stock), a stricter prompt, or handling queries
-# where no retrieved product fits. Changes to the call itself (temperature,
-# model, a second retrieval pass) can go in `summarize` behind the variant name.
+def no_match_prompt(query, results, top_n=5):
+    lines = [f"- {r.title}" for r in results[:top_n]]
+    return NO_MATCH_PROMPT.format(
+        retrieved_results="\n".join(lines) if lines else "(none)",
+        user_query=query,
+    )
+
 VARIANTS: dict[str, Callable[[str, Sequence[Result]], str]] = {
     "baseline": baseline_prompt,
+    "rich": rich_prompt,
+    "strict": strict_prompt,
+    "no_match": no_match_prompt,
 }
-DEFAULT_VARIANT = "baseline"  # TODO(RAG): switch to the best improved variant
+DEFAULT_VARIANT = "rich"
 
 
 def available() -> bool:
@@ -91,10 +178,18 @@ def available() -> bool:
     return bool(os.environ.get("GROQ_API_KEY"))
 
 
-def summarize(query: str, results: Sequence[Result], variant: str = DEFAULT_VARIANT) -> Summary | None:
-    """An LLM summary of the results for the query, or None without an API key or results."""
+def summarize(query: str, results: Sequence[Result], variant: str | None = None,
+              relaxed: bool = False) -> Summary | None:
+    """An LLM summary of the results for the query, or None without an API key or results.
+
+    Without a variant, it uses `no_match` when the search was relaxed (no product has
+    every query word, so recommending one as an answer would mislead the user) and
+    DEFAULT_VARIANT otherwise.
+    """
     if not available() or not results:
         return None
+    if variant is None:
+        variant = "no_match" if relaxed else DEFAULT_VARIANT
     model = os.environ.get("GROQ_MODEL") or DEFAULT_MODEL
     prompt = VARIANTS[variant](query, results)
     return Summary(text=complete(prompt, model), variant=variant, model=model)

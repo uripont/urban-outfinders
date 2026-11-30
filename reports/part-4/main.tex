@@ -8,6 +8,9 @@
 \usepackage{graphicx}
 \usepackage{placeins}
 \usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xurl}
 \usepackage[nameinlink]{cleveref}
@@ -84,10 +87,9 @@ As the statement asks, the app is built with Flask and runs on Flask's own devel
 Each visitor gets a random session identifier stored in a signed cookie, and after every page request the app logs the request, plus the query or the click when there is one, in the analytics store. Static files are not logged, so the data only describes what users actually do. The templates share a base layout with the search box in the header, so a new search can be started from any page.
 
 \section{User interface}
-\label{sec:ui}
 \subsection{Search page}
 
-The search page (\cref{fig:search}) is a single search box in the middle of the page, with a menu to choose the ranking method and a button. For this report, we kept it as simple as possible (\cref{app:restyle} shows a version closer to a modern e-commerce site, on the same Flask stack), since most users will just type and press enter, and the menu defaults to the custom score so nobody has to choose. The line below the box explains how matching works (every word, or the closest matches otherwise), so the results never come as a surprise, and the five test queries of Part~2 are offered as examples that can be clicked.
+The search page (\cref{fig:search}) is a single search box in the middle of the page, with a menu to choose the ranking method and a button. For this report, we kept it as simple as possible, since most users will just type and press enter, and the menu defaults to the custom score so nobody has to choose. The line below the box explains how matching works (every word, or the closest matches otherwise), so the results never come as a surprise, and the five test queries of Part~2 are offered as examples that can be clicked.
 
 \begin{figure}[ht]
   \centering
@@ -130,82 +132,189 @@ The product page (\cref{fig:product}) shows everything the catalogue has about a
 \FloatBarrier
 \section{Retrieval-augmented generation}
 \subsection{Baseline and its weaknesses}
-% TODO(RAG): the template's baseline and its weaknesses, with examples.
+The summary on the results page is a small retrieval-augmented generation (RAG) system: our search engine retrieves the products and a LLM writes a short recommendation from them, in \path{rag.py}. The baseline is the pipeline given in the course template. It takes the first 20 results of the search, sends the LLM only the product ID and the title of each one, and asks it for the best product, the reason why, and optionally an alternative. If no product fits, it must answer with a fixed sentence, \emph{``There are no good products that fit the request based on the retrieved results''}.
+
+The LLM is called through the Groq API, as in the template. The template used \path{llama-3.1-8b-instant}, which Groq no longer offers, so we use \path{openai/gpt-oss-20b}, the closest small and fast model it serves now. We use the free tier, so the number of calls per minute is limited, and for this reason the answers are cached: if the same results are summarised again (for example when the user goes back to a results page), the API is not called a second time.
+
+We found four weaknesses in the baseline, which we show with the examples of \cref{sec:rag-comparison}:
+
+\begin{itemize}
+  \item It only sees the titles. The LLM does not know the price, the discount, the rating or the stock of any product, so it cannot compare them, and since it is asked to explain its choice, it makes up the reasons. For \emph{women denim jacket} it says its pick has ``a standard fit'' and ``the durability typical of denim jackets'', and none of this is in the prompt.
+  \item Nothing stops it from recommending a product that is out of stock, since it does not know which ones are.
+  \item It does not know when the results are only approximate. When no product contains every query word, the search falls back to relaxed matching (Section~2.2), but the prompt does not say so, and the LLM answers a query with a typo or a brand the catalogue does not sell as confidently as any other.
+  \item When no product fits, the user only gets the fixed sentence, without knowing why or what to search instead.
+\end{itemize}
 
 \subsection{Improvements}
-% TODO(RAG): two or three improvements, with pros and cons.
+We implemented three improvements, each as a new prompt in \path{rag.py} (\texttt{VARIANTS}), so that they can be compared with the baseline on the same results.
+
+\paragraph{Product data in the prompt (\emph{rich}).} Each product line now also has its price, discount, rating and whether it is in stock, and the prompt asks the LLM to skip the products that are out of stock and, when two products fit the request equally well, to prefer the better rated and more discounted one. The answer also shows the price, the discount and the rating of the recommended product. This attacks the first two weaknesses directly: the LLM can compare products on real data instead of inventing reasons, and it knows which products cannot be bought. The cons are that the prompt is longer, so each call uses more tokens and the rate limit of the free tier is reached sooner, and that the LLM may give too much weight to the rating and the discount compared with how well the product matches the query. This is the prompt the app uses by default.
+
+\paragraph{A stricter prompt (\emph{strict}).} It has the same product data, but it tells the LLM that some results may be approximate matches, to recommend a product only if its gender, category and key attributes match the query, and never to invent attributes that are not listed. Otherwise, it must answer with the fixed sentence of the baseline. It should reduce invented reasons and confident recommendations on hard queries. On the other hand, it can refuse too often, and when it refuses depends on the judgement of the model, which we cannot control.
+
+\paragraph{Queries with no good product (\emph{no\_match}).} When relaxed matching was needed, no product contains every word of the query, so recommending one of them as the answer can be misleading. For these searches we use a short prompt that tells the LLM that the catalogue has no exact match and asks it to explain why, in two or three sentences, and to suggest one or two ways to rephrase the search, without recommending any product. The user then learns why the results are approximate and what to try next, instead of getting a wrong recommendation or only the fixed sentence. The app chooses this prompt automatically whenever the search was relaxed (\texttt{rag.summarize}, called by the \texttt{/summary} route), and \emph{rich} otherwise. Its main con is that it is used for every relaxed search, even when the first results are good (for \emph{blue jeens} they really are jeans), and its suggestions can be poor, as the next section shows.
 
 \subsection{Baseline against improved}
-% TODO(RAG): examples on the same queries, including one where no product fits.
+\label{sec:rag-comparison}
+
+\Cref{tab:rag} compares the baseline with the improved prompts on four queries (notebook section 2.3): two normal queries, one with a typo and one with a brand the catalogue does not sell, the last two answered with relaxed matching. Each prompt was run once per query.
+
+The clearest difference is \emph{women denim jacket}. The baseline recommends a jacket with reasons that are not in the prompt, while \emph{rich} picks another jacket, because it has the best rating among the denim jackets (4.3) and is 53\% off, which is information the baseline never had. Its reasons are true, and the user can check them on the results page. For \emph{men polo tshirt regular fit} both pick the same polo, but \emph{strict} justifies it with real data (4.7 stars, Rs~799, in stock) instead of generic reasons. It still assumes the polo has a regular fit (``implicit in all listed polo shirts''), which no title says, so it does not completely stop inventing attributes.
+
+The two relaxed queries went worse than we expected. For \emph{blue jeens} both prompts recommend the same blue jeans, and \emph{strict} does not mention the typo or that the results are approximate, even though its prompt says they may be. For \emph{men leather jacket puma} the baseline already answered correctly that no product fits, so it did not invent a Puma jacket as we feared. \emph{no\_match} adds an explanation (the catalogue has no Puma leather jacket), but it then suggests searching for ``Puma men leather jacket'', which is the same search and still has no result.
+
+\Cref{fig:rag-rich,fig:rag-nomatch} show the same two prompts in the app. It is important to note that the answers change from one run to another: for the denim jacket, the app recommends the same product as the notebook, but a different and cheaper alternative (Rs~943, 4.1 stars). With four queries and one run each, our comparison only shows tendencies. Still, it shows that giving the LLM the product data is the improvement that matters most, while the handling of queries with no good product helped less than we expected, since the baseline was already careful in that case.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{5.4cm}%
+                  >{\raggedright\arraybackslash}p{5.4cm}}
+    \toprule
+    Query & Baseline & Improved \\
+    \midrule
+    women denim jacket & Recommends a jacket, with reasons not in the prompt (fit, durability) &
+      \emph{rich}: another jacket, rated 4.3 and 53\% off, with price, discount and rating \\
+    men polo tshirt regular fit & Recommends a blue polo, reasons generic &
+      \emph{strict}: same polo, justified with its rating (4.7), price (Rs~799) and stock \\
+    blue jeens (relaxed) & Recommends men's blue jeans &
+      \emph{strict}: the same jeans, with rating 5.0; does not mention the typo \\
+    men leather jacket puma (relaxed) & ``There are no good products that fit the request'' &
+      \emph{no\_match}: explains there is no Puma leather jacket, suggests other searches \\
+    \bottomrule
+  \end{tabular}
+  \caption{Baseline against the improved prompts on the same queries (one run each, notebook section 2.3).}
+  \label{tab:rag}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{rag-rich.png}
+  \caption{Summary written with the \emph{rich} prompt on the results page, for \emph{women denim jacket}.}
+  \label{fig:rag-rich}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{rag-nomatch.png}
+  \caption{Summary written with the \emph{no\_match} prompt, chosen automatically because the search was relaxed.}
+  \label{fig:rag-nomatch}
+\end{figure}
+
+\FloatBarrier
 
 \section{Web analytics}
 \label{sec:analytics}
 \subsection{Data collection}
-% TODO(analytics): what is collected and why.
+The app records how it is used in \path{analytics.py}. The Flask app calls it on every page request, and the data is kept in memory, as the statement allows. We collect the following:
 
-\subsection{Data model}
-% TODO(analytics): the star schema.
-
-\subsection{Dashboard}
-% TODO(analytics): indicators and graphs, each explained.
-
-\section{Conclusion}
-% TODO: what Part 4 achieves and its main limitations.
-
-\section*{Use of AI tools}
-% As in Part 3: which tools we used and for what.
-
-The visual overhaul of \cref{app:restyle} was mostly driven by AI (Claude, through Claude Code). Once we had chosen the inspiration for it, the assistant wrote a first draft of the templates and the style sheet. It worked, but it still did not look like a real shop, so we kept critiquing it page by page (on a computer and on a phone screen) and asking for changes, over three more rounds, until we were satisfied with the visual result. Each round is a separate commit in the repository, from the first draft to the final version.
-
-\clearpage
-\appendix
-\section{Visual overhaul}
-\label{app:restyle}
-
-Once the app worked, we gave it a look closer to a modern fashion store, inspired by the Urban Outfitters website (only its layout and typography, none of its logo, pictures or text). The search engine, routes and data are the ones of \cref{sec:ui}, and the app is still plain Flask templates with one CSS file and a few lines of JavaScript, so the stack the statement asks for is unchanged. All of it lives in the templates and the style sheet, so the search, the LLM summaries and the analytics work exactly as described in the rest of the report.
-
-What we took from that kind of site is mostly an attitude: pictures first, a lot of white space, black type with large titles, and nothing on the page that only makes sense to the people who built the engine. The header (logo, search box and link to the dashboard) is the same on every page and does not move between them, so the user always knows where to search again. \Cref{fig:restyle-home,fig:restyle-results,fig:restyle-product} show it on a computer, and the end of this appendix lists the changes in detail and shows it on a phone.
-
-\begin{figure}[h!]
-  \centering
-  \includegraphics[width=\textwidth]{restyle-home.png}
-  \caption{Search page after the visual overhaul, with the footer.}
-  \label{fig:restyle-home}
-\end{figure}
-
-\begin{figure}[p]
-  \centering
-  \includegraphics[width=\textwidth]{restyle-results.png}
-  \caption{Results page for \emph{women printed kurta cotton}, with the ``Our pick'' card above the products.}
-  \label{fig:restyle-results}
-\end{figure}
-
-\begin{figure}[p]
-  \centering
-  \includegraphics[width=\textwidth]{restyle-product.png}
-  \caption{Product page after the visual overhaul (cropped).}
-  \label{fig:restyle-product}
-\end{figure}
-
-\clearpage
-The one feature we removed on purpose is the menu to choose the ranking method. It was useful for this project, to compare the rankers of Part~3 on the same query, but a real shop would never ask its customers to choose a search algorithm. So this version always ranks with the custom score, our best ranker for shopping in Part~3 (the other methods can still be chosen through the URL, for example \texttt{\&method=bm25}). For the same reason, we also removed the line that explained how matching works. The other changes are:
 \begin{itemize}
-  \item A black strip and a header that stays at the top while scrolling, with the search box on every page, and a dark footer like the ones of commercial sites.
-  \item No small labels in capitals above the entries (such as the brand above each product name), which made the pages look busy. The brand is now in the details of the product page.
-  \item On the search page, the example queries shown as picture tiles. Hovering a tile hides its label and fades through the pictures of the first results of that query. These are five popular searches that all get an ``Our pick'' (two of the Part~2 test queries, \emph{slim fit jogger men} and \emph{puma men tshirt}, get no recommendation from the baseline prompt, so we replaced them with \emph{blue jeans} and \emph{men track pants}).
-  \item Results as a grid of picture cards. Hovering a card fades to the second picture of the product, and keeps rotating through its other pictures while the mouse stays on it.
-  \item The LLM summary shown as an ``Our pick'' card, with the picture, name and price of the recommended product and of the alternative, each linked to its page (the app finds the product IDs that the LLM writes among the results). While the summary is being written, the card shows an animated loading placeholder.
-  \item On the product page, large pictures in a two-column gallery with the details next to them, and the product details and seller in sections that can be opened and closed.
-  \item A mobile-first layout (\cref{fig:restyle-phone}). On a phone, the header search moves below the logo, the cards keep two columns and the product pictures become a carousel to swipe.
+  \item \textbf{HTTP requests.} One row per page view (search page, results page, product page and dashboard), with the method, the path, the type of page, the status code and the referrer. Static files and the requests made by JavaScript (\texttt{/summary} and \texttt{/dwell}) are not logged, so the data only describes what people actually do. It tells us which pages are used and when.
+  \item \textbf{HTTP sessions.} Each visitor gets a random identifier in a signed cookie the first time they open a page, and every row is linked to it. In practice, a visitor is a browser.
+  \item \textbf{Queries.} One row per results page shown, with the text of the query, its terms after pre-processing and their number, its order in the visit, the ranking method, the page, the number of products found, whether relaxed matching was needed and the time it took. The relaxed queries are especially useful, since they show what users look for and the catalogue does not have (or a typo).
+  \item \textbf{Clicks on results.} The links of the results page carry the identifier of the query and the rank of the product, so every product page opened from a search is linked to the query it came from and to its position. The rank of the clicked products tells us whether the ranking puts the right products first.
+  \item \textbf{Dwell time.} The time between opening a product and going back to the results. We measure it in the browser, because when the user presses the back button, the browser usually shows the results page from its cache without asking the server, so the server cannot see the return. The product page counts the seconds it is visible (not the time the tab is in the background) and sends them with \texttt{navigator.sendBeacon} when the user leaves it, whether to go back, to another page or to close the tab. We cap it at 30 minutes, since a longer stay is most likely a forgotten tab. A very short dwell time usually means the product was not what the result promised.
+  \item \textbf{User context.} The browser, the operating system and the type of device (desktop, mobile, tablet, bot or other), read from the User-Agent with the \texttt{user-agents} library, the IP address, and the date, hour and weekday of each request. The device tells us, for example, whether the site has to work well on phones. We did not add the country and the city, since they need a GeoIP database or an external service, and running the app locally the IP is always 127.0.0.1.
+  \item \textbf{Sessions (bonus).} A visit (physical session) ends after 30 minutes without activity, so a visitor who comes back the next day starts a new one. Inside a visit, we group the searches into missions (logical sessions): a search continues the previous mission when it shares a term with the previous search, for example \emph{men jeans} $\rightarrow$ \emph{men slim jeans} $\rightarrow$ \emph{men slim jeans blue}, and starts a new one otherwise. Comparing terms after pre-processing is a simple rule, and it can fail (two searches about different products that share \emph{men} are joined), but it needs no model and works for the refinements we expect most. We did not implement research missions over several visits.
 \end{itemize}
 
-\begin{figure}[!hb]
+We do not store any personal data apart from the IP address, and the cookie identifier is random, so it does not say who the visitor is.
+
+\subsection{Data model}
+The data follows a star schema (\cref{fig:schema}). There is one fact table per type of event, \texttt{requests}, \texttt{queries} and \texttt{clicks}, with one row per event, and they share the \texttt{sessions} dimension, with one row per visitor. The user context is stored in the dimension and not in every request, since it is the same for all the requests of a browser, so it is parsed only once. The product dimension is the catalogue itself, joined by product ID, so we do not copy it. The time dimension (date, hour and weekday) is derived from the timestamp of each fact when the tables are read.
+
+Every fact has the \texttt{session\_id} of its visitor, and each click also points to the query it came from (\texttt{query\_id}) and to its product (\texttt{pid}). The visit and the mission are computed when an event is logged and stored in the fact, so the dashboard can group by them directly. A click without a query (a product page opened from a bookmark, for example) simply has no \texttt{query\_id}.
+
+The tables are lists of Python dataclasses in memory, which the dashboard turns into pandas DataFrames. This keeps the app easy to run (no database to install), but the data is lost every time the app stops, and with many users it would not fit in memory. In that case the same tables could be moved to a SQL database without changing the model.
+
+\begin{figure}[ht]
   \centering
-  \includegraphics[width=0.24\textwidth]{restyle-phone-home.png}\hfill
-  \includegraphics[width=0.24\textwidth]{restyle-phone-results.png}\hfill
-  \includegraphics[width=0.24\textwidth]{restyle-phone-product.png}
-  \caption{Search, results and product pages on a phone screen (390 pixels wide).}
-  \label{fig:restyle-phone}
+  \footnotesize
+  \newcommand{\entity}[3]{\begin{tabular}{@{}l@{}}\textbf{#1} \textit{(#2)}\\\hline #3\end{tabular}}
+  \begin{tikzpicture}[box/.style={draw, rounded corners=2pt, inner sep=5pt, fill=black!3},
+                      link/.style={-{Stealth}, thick, black!60}]
+    \node[box] (session) at (5.3, 3.4) {\entity{sessions}{dimension}{%
+      \underline{session\_id}, first\_seen, last\_seen, visits\\
+      user\_agent, browser, os, device, ip, simulated}};
+    \node[box, anchor=north] (requests) at (0.4, 1.6) {\entity{requests}{fact}{%
+      \underline{id}, session\_id, visit\\ timestamp, method, path, page\\ status, referrer}};
+    \node[box, anchor=north] (queries) at (5.3, 1.6) {\entity{queries}{fact}{%
+      \underline{id}, session\_id, visit, mission\\ order, timestamp, text, terms\\
+      n\_terms, method, page, results\\ relaxed, elapsed\_ms}};
+    \node[box, anchor=north] (clicks) at (10.6, 1.6) {\entity{clicks}{fact}{%
+      \underline{id}, session\_id, visit\\ query\_id, pid, rank\\ timestamp, dwell\_s}};
+    \node[box, anchor=north] (products) at (10.6, -1.9) {\entity{products}{dimension}{%
+      \underline{pid}, title, brand, category\\ prices, discount, rating, stock\\ \textit{(the catalogue)}}};
+    \foreach \fact in {requests, queries, clicks} \draw[link] (\fact.north) -- (session);
+    \draw[link] (clicks) -- node[above, font=\scriptsize] {query\_id} (queries);
+    \draw[link] (clicks) -- node[right, font=\scriptsize] {pid} (products);
+  \end{tikzpicture}
+  \caption{Data model of the usage data. Every fact also has the time dimension (date, hour and
+    weekday), derived from its timestamp.}
+  \label{fig:schema}
 \end{figure}
+
+\subsection{Dashboard}
+The \texttt{/dashboard} page shows the usage statistics (\cref{fig:dash-overview,fig:dash-searches,fig:dash-results}). Since the data is kept in memory, the dashboard is empty every time the app starts. To show it with data, the app can be started with \texttt{--demo 60}, which adds 60 simulated visitors over the last seven days (\path{web/demo.py}). They go through the real pages of the app, exactly as a browser would, and only their browsers, times and choices are made up: they mostly come in the evening, refine their query step by step, keep the default ranking most of the time, open the first results more often than the last ones and stay on a product for a random time of around 25 seconds. It is important to note that the screenshots use this simulated data, so the numbers show how the dashboard works, not how real people use the site, and the page itself says how many visitors are simulated.
+
+\paragraph{Key indicators.} The page starts with ten indicators, each with a one-line explanation. We consider these five the most important:
+\begin{itemize}
+  \item \textbf{Click-through rate}, the share of results pages from which at least one product was opened (59\% in the screenshot). A low value means people search but do not find anything worth opening.
+  \item \textbf{Clicks in the top 3}, the share of opened products that were ranked first to third (58\%). The higher it is, the better the ranking puts the right products first.
+  \item \textbf{Median dwell time} (24~s). If it is very short, the products do not match what the results promised.
+  \item \textbf{Searches per mission} (1.5), how many searches people need for one goal. A higher value means they often have to rephrase their query.
+  \item \textbf{Relaxed searches} (7\%), the share of searches where no product had every word. It measures how often the catalogue cannot fully answer.
+\end{itemize}
+The other five (visitors, visits, pages per visit, searches and the median search time) describe the amount of traffic and the speed of the engine.
+
+\paragraph{Graphs.} The graphs are grouped by what they describe, and each has a short explanation of what it shows:
+\begin{itemize}
+  \item \emph{Traffic}: page views per day, to see whether the site is used more or less over time, and per hour of the day, which shows the busiest hours (for campaigns) and the quietest ones (for maintenance). A third graph shows which pages are opened: many results pages and few product pages would mean people search a lot but rarely find something worth opening.
+  \item \emph{Searches}: the ranking method of each search (the custom score is the default, so the others show people who changed it on purpose) and the number of words per search, since very short queries are vague and long ones are more likely to need relaxed matching. Two tables list the most frequent searches, with the products found and the clicks they got (a frequent query with few clicks is one the ranking serves badly), and the searches the catalogue cannot fully answer, which point at typos, brands the store does not sell and products worth adding.
+  \item \emph{Results and products}: the rank of the opened products, where most clicks should be at the top, and the distribution of dwell time. A table lists the most opened products, with their median rank and dwell time.
+  \item \emph{Visitors}: the devices, browsers and operating systems of the visitors, and a table with the latest visits, the searches made in each one and how they are grouped into missions.
+\end{itemize}
+
+Every chart has a single series, so it uses a single colour and needs no legend, and the values are written next to the bars. The column charts (days, hours and ranks) show the exact value when the mouse is over a column and can also be shown as a table. The graphs are drawn with HTML and CSS by the template, so the page needs no JavaScript library and works without an Internet connection.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth]{dashboard-overview.png}
+  \caption{Dashboard: key indicators and traffic (60 simulated visitors).}
+  \label{fig:dash-overview}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=0.92\textwidth]{dashboard-searches.png}
+  \caption{Dashboard: how people search.}
+  \label{fig:dash-searches}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth]{dashboard-results.png}
+  \caption{Dashboard: rank of the opened products, dwell time, and the latest visits with their missions. The first visit (\emph{curl}) is a request made from the command line while preparing the screenshots.}
+  \label{fig:dash-results}
+\end{figure}
+
+\FloatBarrier
+
+\section{Conclusion}
+In this part we turned the search engine of Parts~1 to~3 into a web application that people can actually use: a search page, a results page with a summary written by a LLM, a page for each product, and a dashboard that shows how the site is used. The engine ranks exactly as we evaluated it, with the custom score of Part~3 as the default, but it is adapted to a real use case. Relaxed matching means a query with one missing word no longer gives an empty page, and the cache of rankings makes the next pages of a query almost instant.
+
+For the summaries, the improvement that mattered most was simply giving the LLM the data of the products. With the price, the discount, the rating and the stock, it compares products on real information instead of inventing reasons from the titles. Handling the queries with no good product helped less than we expected, since the baseline was already careful on them, and the suggestions to rephrase were not always useful. For the analytics, the app records every page view, search and opened product, with the rank they came from, the dwell time, the user context, the visits and the missions, in a star schema that the dashboard turns into ten indicators and eleven graphs.
+
+It is important to note the limits of this part. Relaxed matching does not correct typos, so a spelling correction step would still improve many queries. Our comparison of the summaries uses only four queries and one run each, and it depends on a free API with a rate limit. The usage data is kept in memory and is lost when the app stops, it has no country or city, and the dashboard in this report is shown with simulated visitors. With real users, the next step would be to store the data in a database and to use the clicks and dwell times to evaluate the rankers and tune the weights of the custom score, instead of choosing them by hand as we did in Part~3.
+
+\section*{Use of AI tools}
+
+We used Claude (Anthropic), through Claude Code, to review the notebook and this report. It
+helped write and debug the code, and helped draft this report's structure, especially with
+the table formatting. We checked every number against the notebook outputs and reviewed and edited the
+text ourselves. The analysis has been done exclusively by us.
+
+We also used Claude Code for the extra work in the \texttt{restyle} branch, where we guided it to
+create a more appealing design for the web app.
 
 \end{document}

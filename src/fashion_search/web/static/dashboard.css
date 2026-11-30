@@ -1,0 +1,57 @@
+/* Analytics dashboard. One series per chart, so one hue (blue) and no legends. */
+
+.dashboard { --series: #2a78d6; --surface: #fcfcfb; --grid: #e6e5e1; --ink: #222; --ink-2: #555; --ink-3: #777; }
+.dashboard h1 { margin-bottom: 4px; }
+.dashboard .intro { margin-top: 0; }
+.dashboard h2.group { font-size: 1.1rem; margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--grid); }
+
+/* Key indicators */
+.dashboard .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin: 0; }
+.kpi { background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px; }
+.kpi dt { color: var(--ink-2); font-size: 0.85rem; }
+.kpi dd { margin: 2px 0 4px; font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi p { margin: 0; color: var(--ink-3); font-size: 0.78rem; line-height: 1.35; }
+
+/* Cards */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+.card h2 { font-size: 1rem; margin: 0; }
+.card .explain { color: var(--ink-2); font-size: 0.85rem; margin: 2px 0 12px; }
+
+/* Horizontal bars: label | bar | value */
+.hbars { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
+.hbars .label { color: var(--ink); }
+.hbars .track { height: 14px; }
+.hbars .fill { display: block; height: 100%; min-width: 2px; background: var(--series); border-radius: 0 4px 4px 0; }
+.hbars .value { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Vertical columns for ordered axes (hours, days, ranks) */
+.columns { display: flex; align-items: flex-end; gap: 2px; height: 140px; border-bottom: 1px solid var(--grid); }
+.columns .col { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; outline: none; }
+.columns .fill { display: block; width: 100%; min-height: 1px; background: var(--series); border-radius: 4px 4px 0 0; }
+.columns .col:hover .fill, .columns .col:focus .fill { background: #1c5fae; }
+.columns .col:hover::after, .columns .col:focus::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  background: #222; color: #fff; font-size: 0.75rem; padding: 3px 6px; border-radius: 4px; white-space: nowrap;
+  pointer-events: none; z-index: 1;
+}
+.col-labels { display: flex; gap: 2px; font-size: 0.7rem; color: var(--ink-3); margin-top: 3px; }
+.col-labels span { flex: 1; text-align: center; overflow: visible; white-space: nowrap; }
+.as-table { margin-top: 8px; font-size: 0.8rem; color: var(--ink-2); }
+.as-table table { border-collapse: collapse; margin-top: 4px; }
+.as-table th, .as-table td { text-align: left; padding: 1px 10px 1px 0; font-weight: normal; }
+
+/* Tables */
+table.data { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+table.data th { text-align: left; color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--grid); padding: 4px 8px 4px 0; }
+table.data td { border-bottom: 1px solid #f0efec; padding: 5px 8px 5px 0; vertical-align: top; }
+table.data .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag { font-size: 0.72rem; color: var(--ink-2); border: 1px solid var(--grid); border-radius: 4px; padding: 0 4px; }
+.mission + .mission { margin-top: 2px; padding-top: 2px; border-top: 1px dashed var(--grid); }
+
+@media (max-width: 760px) {
+  .grid, .grid.three { grid-template-columns: 1fr; }
+  table.data { display: block; overflow-x: auto; }
+}

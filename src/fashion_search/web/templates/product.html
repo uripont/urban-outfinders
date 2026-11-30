@@ -51,5 +51,23 @@
     </details>
   </div>
 </article>
-{# TODO(analytics): dwell time, e.g. send the time spent here with navigator.sendBeacon on "pagehide". #}
+<script>
+  // Dwell time: the seconds this page was visible, sent once when the user leaves it
+  // (back to the results, another page or closing the tab). sendBeacon still delivers
+  // it while the page unloads.
+  (() => {
+    let visibleMs = 0, since = document.hidden ? null : performance.now(), sent = false;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && since !== null) { visibleMs += performance.now() - since; since = null; }
+      else if (!document.hidden && since === null) { since = performance.now(); }
+    });
+    addEventListener("pagehide", () => {
+      if (sent) return;
+      sent = true;
+      if (since !== null) visibleMs += performance.now() - since;
+      const body = JSON.stringify({click: {{ click_id }}, seconds: visibleMs / 1000});
+      navigator.sendBeacon("{{ url_for('dwell') }}", new Blob([body], {type: "application/json"}));
+    });
+  })();
+</script>
 {% endblock %}
