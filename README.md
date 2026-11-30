@@ -14,7 +14,7 @@ use the search.
 - [x] BM25, custom scoring and word2vec ranking
 - [x] Web app: search, results and product pages
 - [ ] Improved RAG summaries
-- [ ] Analytics data model and dashboard
+- [x] Analytics data model and dashboard
 
 ## Getting started
 
@@ -60,7 +60,19 @@ uv run python -m fashion_search.web            # add --debug to reload on code c
 
 It has a search page, a results page (with the LLM summary), a page per
 product and an analytics dashboard at `/dashboard`. Usage data is kept in
-memory, so it starts empty every time the app starts.
+memory, so it starts empty every time the app starts. To see the dashboard
+with data straight away, add simulated visitors at start-up (they go through
+the real pages, with made-up browsers, times and clicks, and the dashboard
+says how many visitors are simulated):
+
+```bash
+uv run python -m fashion_search.web --demo 60  # 60 simulated visitors over the last 7 days
+```
+
+The app records every page view, search and product opened, with the
+visitor's browser, OS and device, their visits (a new one after 30 minutes
+without activity), missions (consecutive searches sharing a word) and the
+time spent on each product page. `analytics.py` documents the data model.
 
 Then run a part's notebook top to bottom (`notebooks/part_N.ipynb`). Each
 notebook produces the numbers and figures of its report.

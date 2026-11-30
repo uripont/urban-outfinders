@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 
 from fashion_search import rag
-from fashion_search.analytics import AnalyticsStore
+from fashion_search.analytics import AnalyticsStore, report
 from fashion_search.search import DEFAULT_METHOD, METHODS, Searcher
 
 # The Part 2 test queries, offered as examples on the search page.
@@ -34,6 +34,8 @@ def create_app(searcher: Searcher | None = None, analytics: AnalyticsStore | Non
     @app.before_request
     def start_session():
         session.setdefault("id", uuid.uuid4().hex)
+        if request.endpoint in PAGES:  # the visitor's context, and a new visit after a long pause
+            app.analytics.touch(session["id"], request.headers.get("User-Agent", ""), request.remote_addr)
 
     @app.after_request
     def log_request(response):
@@ -42,9 +44,8 @@ def create_app(searcher: Searcher | None = None, analytics: AnalyticsStore | Non
                 session_id=session["id"],
                 method=request.method,
                 path=request.full_path.rstrip("?"),
+                page=request.endpoint,
                 status=response.status_code,
-                user_agent=request.headers.get("User-Agent", ""),
-                ip=request.remote_addr,
                 referrer=request.referrer,
             )
         return response
@@ -104,19 +105,33 @@ def create_app(searcher: Searcher | None = None, analytics: AnalyticsStore | Non
         record = app.searcher.product(pid)
         if record is None:
             abort(404)
-        app.analytics.log_click(
+        click_id = app.analytics.log_click(
             session_id=session["id"],
             pid=pid,
             query_id=request.args.get("qid", type=int),
             rank=request.args.get("rank", type=int),
         )
         back = request.referrer if _is_results_page(request.referrer) else None
-        return render_template("product.html", product=record, back=back)
+        return render_template("product.html", product=record, back=back, click_id=click_id)
+
+    @app.post("/dwell")
+    def dwell():
+        """Time spent on a product page, sent by the page with navigator.sendBeacon when it is left."""
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            app.analytics.log_dwell(session["id"], int(data["click"]), float(data["seconds"]))
+        except (KeyError, TypeError, ValueError):
+            pass  # a malformed beacon is ignored, there is nobody to tell
+        return "", 204
 
     @app.get("/dashboard")
     def dashboard():
-        # TODO(analytics): replace with the real dashboard (indicators, graphs, explanations).
-        return render_template("dashboard.html", summary=app.analytics.summary())
+        def title(pid):
+            record = app.searcher.product(pid)
+            return record["title"] if record else None
+
+        data = report(app.analytics, method_labels=METHODS, product_title=title)
+        return render_template("dashboard.html", report=data, methods=METHODS)
 
     @app.errorhandler(404)
     def not_found(_error):

@@ -1,13 +1,159 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · Urban Outfinders{% endblock %}
+
+{% macro chart_card(chart, wide=False) %}
+<section class="card{{ ' wide' if wide }}">
+  <h2>{{ chart.title }}</h2>
+  <p class="explain">{{ chart.explanation }}</p>
+  {% if chart.columns %}
+  {% set every = 1 if chart.bars|length <= 14 else 3 %}
+  <div class="columns" role="img" aria-label="{{ chart.title }}">
+    {% for bar in chart.bars %}
+    <div class="col" data-tip="{{ bar.text }}" tabindex="0">
+      <span class="fill" style="height: {{ '%.1f'|format(bar.share * 100) }}%"></span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="col-labels">
+    {% for bar in chart.bars %}<span>{{ bar.label if loop.index0 % every == 0 }}</span>{% endfor %}
+  </div>
+  <details class="as-table">
+    <summary>Show as a table</summary>
+    <table>
+      {% for bar in chart.bars %}<tr><th>{{ bar.label }}</th><td>{{ bar.text }}</td></tr>{% endfor %}
+    </table>
+  </details>
+  {% elif chart.bars %}
+  <div class="hbars">
+    {% for bar in chart.bars %}
+    <span class="label">{{ bar.label }}</span>
+    <span class="track"><span class="fill" style="width: {{ '%.1f'|format(bar.share * 100) }}%"></span></span>
+    <span class="value">{{ bar.text }}</span>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">No data yet.</p>
+  {% endif %}
+</section>
+{% endmacro %}
+
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<div class="dashboard">
 <h1>Dashboard</h1>
-{# TODO(analytics): key indicators, graphs of how people use the site and the
-   search engine, and an explanation of each graph. #}
+
+{% if report.empty %}
+<p class="muted">Nothing has been recorded yet. Usage data is kept in memory, so it starts empty every time the
+app starts: make a few searches and open some products, or start the app with <code>--demo 60</code> to add
+simulated visitors.</p>
+{% else %}
+<p class="intro muted">
+  How people use the site and the search engine since {{ report.since.strftime("%d %b %Y, %H:%M") }}.
+  {% if report.simulated %}<strong>{{ report.simulated }} of the {{ report.visitors }} visitors are simulated</strong>
+  (the app was started with <code>--demo</code>).{% endif %}
+</p>
+
+<h2 class="group">Key indicators</h2>
 <dl class="kpis">
-  {% for name, value in summary.items() %}
-  <div><dt>{{ name|capitalize }}</dt><dd>{{ "{:,}".format(value) }}</dd></div>
+  {% for kpi in report.kpis %}
+  <div class="kpi"><dt>{{ kpi.label }}</dt><dd>{{ kpi.value }}</dd><p>{{ kpi.explanation }}</p></div>
   {% endfor %}
 </dl>
-<p class="muted">Placeholder: only the counts collected so far (in memory, since the app started).</p>
+
+<h2 class="group">Traffic</h2>
+<div class="grid">
+  {{ chart_card(report.charts.days) }}
+  {{ chart_card(report.charts.hours) }}
+  {{ chart_card(report.charts.pages) }}
+</div>
+
+<h2 class="group">Searches</h2>
+<div class="grid">
+  {{ chart_card(report.charts.methods) }}
+  {{ chart_card(report.charts.terms) }}
+  <section class="card wide">
+    <h2>Most frequent searches</h2>
+    <p class="explain">The ten queries searched most often (first results page only), with the number of products
+      found and how many products people opened from them. A frequent query with few clicks is one the ranking
+      serves badly.</p>
+    <table class="data">
+      <thead><tr><th>Query</th><th class="num">Searches</th><th class="num">Products found</th><th class="num">Clicks</th><th class="num">Clicks per search</th></tr></thead>
+      <tbody>
+        {% for q in report.top_queries %}
+        <tr>
+          <td><a href="{{ url_for('search', q=q.text) }}">{{ q.text }}</a>{% if q.relaxed %} <span class="tag">relaxed</span>{% endif %}</td>
+          <td class="num">{{ q.searches }}</td><td class="num">{{ "{:,.0f}".format(q.results) }}</td>
+          <td class="num">{{ q.clicks }}</td><td class="num">{{ "%.1f"|format(q.clicks / q.searches) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="card wide">
+    <h2>Searches the catalogue cannot fully answer</h2>
+    <p class="explain">Queries where no product had every word (relaxed matching) or nothing was found at all.
+      They point at typos, brands the store does not sell and products worth adding to the catalogue.</p>
+    {% if report.unanswered %}
+    <table class="data">
+      <thead><tr><th>Query</th><th class="num">Searches</th><th class="num">Products found</th><th class="num">Clicks</th></tr></thead>
+      <tbody>
+        {% for q in report.unanswered %}
+        <tr><td><a href="{{ url_for('search', q=q.text) }}">{{ q.text }}</a></td><td class="num">{{ q.searches }}</td>
+          <td class="num">{{ "{:,.0f}".format(q.results) }}</td><td class="num">{{ q.clicks }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">Every search so far found products with all its words.</p>{% endif %}
+  </section>
+</div>
+
+<h2 class="group">Results and products</h2>
+<div class="grid">
+  {{ chart_card(report.charts.ranks) }}
+  {{ chart_card(report.charts.dwell) }}
+  <section class="card wide">
+    <h2>Most opened products</h2>
+    <p class="explain">Products opened most often, with their median rank in the results and the median time people
+      spent on their page.</p>
+    <table class="data">
+      <thead><tr><th>Product</th><th class="num">Opens</th><th class="num">Median rank</th><th class="num">Median dwell time</th></tr></thead>
+      <tbody>
+        {% for p in report.products %}
+        <tr><td><a href="{{ url_for('product', pid=p.pid) }}">{{ p.title }}</a></td><td class="num">{{ p.opens }}</td>
+          <td class="num">{{ "%.0f"|format(p.rank) if p.rank == p.rank else "–" }}</td>
+          <td class="num">{{ "%.0f s"|format(p.dwell) if p.dwell == p.dwell else "–" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<h2 class="group">Visitors</h2>
+<div class="grid three">
+  {{ chart_card(report.charts.devices) }}
+  {{ chart_card(report.charts.browsers) }}
+  {{ chart_card(report.charts.systems) }}
+</div>
+<div class="grid">
+  <section class="card wide">
+    <h2>Latest visits and their missions</h2>
+    <p class="explain">The last visits (sit-downs), with the searches made in each one in order. Searches that share
+      a word with the previous one are grouped into the same mission (one goal, refined step by step); a new
+      mission starts when the user moves on to something else.</p>
+    <table class="data">
+      <thead><tr><th>Visitor</th><th>Started</th><th>Browser · OS · device</th><th class="num">Pages</th><th>Missions</th></tr></thead>
+      <tbody>
+        {% for v in report.visits %}
+        <tr>
+          <td><code>{{ v.visitor }}</code></td><td>{{ v.start.strftime("%d %b %H:%M") }}</td><td>{{ v.context }}</td>
+          <td class="num">{{ v.pages }}</td>
+          <td>{% for mission in v.missions %}<div class="mission">{{ mission|join(" → ") }}</div>{% else %}<span class="muted">no search</span>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endif %}
+</div>
 {% endblock %}
