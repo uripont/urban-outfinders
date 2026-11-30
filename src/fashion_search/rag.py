@@ -178,10 +178,18 @@ def available() -> bool:
     return bool(os.environ.get("GROQ_API_KEY"))
 
 
-def summarize(query: str, results: Sequence[Result], variant: str = DEFAULT_VARIANT) -> Summary | None:
-    """An LLM summary of the results for the query, or None without an API key or results."""
+def summarize(query: str, results: Sequence[Result], variant: str | None = None,
+              relaxed: bool = False) -> Summary | None:
+    """An LLM summary of the results for the query, or None without an API key or results.
+
+    Without a variant, it uses `no_match` when the search was relaxed (no product has
+    every query word, so recommending one as an answer would mislead the user) and
+    DEFAULT_VARIANT otherwise.
+    """
     if not available() or not results:
         return None
+    if variant is None:
+        variant = "no_match" if relaxed else DEFAULT_VARIANT
     model = os.environ.get("GROQ_MODEL") or DEFAULT_MODEL
     prompt = VARIANTS[variant](query, results)
     return Summary(text=complete(prompt, model), variant=variant, model=model)

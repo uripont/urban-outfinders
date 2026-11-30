@@ -89,7 +89,7 @@ def create_app(searcher: Searcher | None = None, analytics: AnalyticsStore | Non
         query = request.args.get("q", "").strip()
         found = app.searcher.search(query, method=request.args.get("method", DEFAULT_METHOD))
         try:
-            result = rag.summarize(query, found.results)
+            result = rag.summarize(query, found.results, relaxed=found.relaxed)
         except rag.SummaryUnavailable as error:  # rate limit, wrong key, no connection...
             app.logger.warning("RAG summary failed: %s (%s)", error, error.__cause__)
             return jsonify(text=None, error=str(error))
