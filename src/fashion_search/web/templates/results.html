@@ -58,9 +58,13 @@
       if (name && !/^(why|best product)$/i.test(name)) row.append(element("span", "pick-label", name + ": "));
       if (pid) {
         const card = shown.get(pid);
-        const link = element("a", "pick-product", value.replace(pid, "").replace(/^\s*(PID)?\s*[:–-]?\s*/, "").trim() || card.querySelector(".card-title").textContent);
+        // "PID Name | ₹price | discount | ⭐ rating – note": the card already shows the price, so keep the name and the note.
+        const [named, ...details] = value.replace(pid, "").replace(/^\s*(PID)?\s*[:–-]?\s*(\[\])?\s*/, "").split(/\s*\|\s*/);
+        const note = details.length ? details[details.length - 1].replace(/^[^–(-]*/, "").trim() : "";
+        const link = element("a", "pick-product", named.trim() || card.querySelector(".card-title").textContent);
         link.href = card.querySelector(".card-title").href;
         row.append(link, element("span", "pick-price", card.querySelector(".price strong").textContent));
+        if (note) row.append(element("span", "", " " + note));
         picked = picked || card;
       } else {
         row.append(element("span", "", value));
@@ -75,7 +79,9 @@
       link.append(Object.assign(element("img"), {src: src.src, alt: ""}));
       image.append(link);
     } else {
+      // No product fits (a relaxed search or the LLM found none), so the text is advice, not a pick.
       box.classList.add("no-picture");
+      box.querySelector(".pick-title").firstChild.textContent = "No exact match ";
     }
     box.setAttribute("aria-busy", "false");
   }
