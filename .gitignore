@@ -6,6 +6,7 @@ __pycache__/
 
 # Notebooks
 .ipynb_checkpoints/
+notebooks/*.pdf
 
 # Data (downloaded by scripts/fetch_data.py)
 data/*
