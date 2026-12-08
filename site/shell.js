@@ -228,7 +228,9 @@
       }
     }
     describeDemo(page);
-    document.body.replaceChildren(...page.body.childNodes, about);
+    // The about screen stays where it is (moving it would reset its scroll position).
+    for (const node of [...document.body.childNodes]) if (node !== about) node.remove();
+    about.before(...page.body.childNodes);
     // Scripts inserted this way do not run, so each one is re-created. The braces give
     // each page its own scope, as a new page load would.
     for (const old of document.body.querySelectorAll("script")) {

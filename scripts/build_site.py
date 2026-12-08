@@ -168,8 +168,9 @@ def downloaded_size(url: str) -> int:
     return size
 
 
-def pyodide_sizes() -> tuple[int, int]:
-    """Bytes the runtime and the CDN packages (with their dependencies) download."""
+def pyodide_packages() -> tuple[int, int, list[str]]:
+    """Bytes the runtime and the CDN packages (with their dependencies) download, and the
+    packages' file names (the worker downloads them while the runtime starts)."""
     with urllib.request.urlopen(PYODIDE + "pyodide-lock.json") as response:
         packages = json.load(response)["packages"]
     needed, todo = set(), list(PYODIDE_PACKAGES)
@@ -178,8 +179,9 @@ def pyodide_sizes() -> tuple[int, int]:
         if name not in needed:
             needed.add(name)
             todo += packages[name]["depends"]
+    files = [packages[name]["file_name"] for name in sorted(needed)]
     core = sum(downloaded_size(PYODIDE + name) for name in PYODIDE_CORE)
-    return core, sum(downloaded_size(PYODIDE + packages[name]["file_name"]) for name in sorted(needed))
+    return core, sum(downloaded_size(PYODIDE + name) for name in files), files
 
 
 def write_manifest(wheels: list[str]) -> None:
@@ -190,10 +192,11 @@ def write_manifest(wheels: list[str]) -> None:
         rel = path.relative_to(OUT).as_posix()
         files[rel] = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
         data_size += path.stat().st_size
-    core_size, packages_size = pyodide_sizes()
+    core_size, packages_size, package_files = pyodide_packages()
     packages_size += sum((OUT / "wheels" / name).stat().st_size for name in wheels)
     (OUT / "manifest.json").write_text(json.dumps({
-        "pyodide": PYODIDE, "packages": PYODIDE_PACKAGES, "files": files, "wheels": wheels,
+        "pyodide": PYODIDE, "packages": PYODIDE_PACKAGES, "package_files": package_files,
+        "files": files, "wheels": wheels,
         "sizes": {"python": core_size, "packages": packages_size, "data": data_size},
     }, indent=2))
 

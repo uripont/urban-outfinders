@@ -1,6 +1,7 @@
 // Runs the Python web app off the main thread, so the page stays responsive while
 // Pyodide starts. The page sends {id, request}, the worker answers {id, response}.
 // While starting, it reports each step, and the bytes each step has downloaded.
+// The runtime, the packages and the data download in parallel.
 
 const HOME = "/home/pyodide";
 const progress = (step, done) => postMessage({type: "progress", step, done});
@@ -40,28 +41,37 @@ async function fetchBytes(path, version) {
 
 // --- Start-up ---------------------------------------------------------------------------
 
+// Downloads a file so it is in the browser's cache when Pyodide or micropip asks for it.
+async function prefetch(url) {
+  try { await counted(await nativeFetch(url), "packages").arrayBuffer(); } catch {}  // they retry anyway
+}
+
 async function start() {
   const manifest = await (await nativeFetch("manifest.json", {cache: "no-cache"})).json();
-  const {pyodide: indexURL, packages, files, wheels, sizes} = manifest;
+  const {pyodide: indexURL, packages, package_files, files, wheels, sizes} = manifest;
   postMessage({type: "sizes", sizes});
 
-  phase = "python";
+  // The three downloads run at the same time: the runtime, the packages and our data.
+  const wheelURLs = wheels.map(name => new URL("wheels/" + name, location).href);
   progress("python");
+  progress("packages");
+  progress("data");
+  const downloads = Object.fromEntries(Object.entries(files).map(([path, version]) => [path, fetchBytes(path, version)]));
+  Promise.all(Object.values(downloads)).then(() => progress("data", true), () => {});
+  const packageDownloads = Promise.all([...package_files.map(name => indexURL + name), ...wheelURLs].map(prefetch));
+
+  phase = "python";
   const {loadPyodide} = await import(indexURL + "pyodide.mjs");
   const pyodide = await loadPyodide({indexURL});
+  phase = null;  // the packages were counted by prefetch, and now come from the cache
   progress("python", true);
 
-  phase = "packages";
-  progress("packages");
-  // Downloaded in parallel with the libraries: our code, the NLTK tables and the data.
-  const downloads = Object.fromEntries(Object.entries(files).map(([path, version]) => [path, fetchBytes(path, version)]));
+  await packageDownloads;
   await pyodide.loadPackage(packages);
   const micropip = pyodide.pyimport("micropip");
-  await micropip.install.callKwargs(wheels.map(name => new URL("wheels/" + name, location).href), {deps: false});
+  await micropip.install.callKwargs(wheelURLs, {deps: false});
   progress("packages", true);
-  phase = null;
 
-  progress("data");
   pyodide.FS.mkdirTree(`${HOME}/data`);
   for (const [path, bytes] of Object.entries(downloads)) {
     const data = await bytes;
@@ -69,7 +79,6 @@ async function start() {
     else if (path === "nltk_data.zip") pyodide.unpackArchive(data, "zip", {extractDir: `${HOME}/nltk_data`});
     else pyodide.FS.writeFile(`${HOME}/${path}`, data);
   }
-  progress("data", true);
 
   progress("app");
   pyodide.runPython(`

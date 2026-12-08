@@ -83,173 +83,41 @@ page by page. We also gave a talk on
 [distributed search engines](presentations/distributed-search-engines/) during
 the course.
 
-## Getting started
+## Quick start
 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
 git clone https://github.com/uripont/urban-outfinders
 cd urban-outfinders
-uv sync                              # installs Python 3.12 and all dependencies into .venv
-uv run python scripts/fetch_data.py  # downloads the catalogue and NLTK resources
-JUPYTER_PREFER_ENV_PATH=1 uv run jupyter lab   # opens the notebooks
+uv sync                                  # Python 3.12 and all dependencies
+uv run python scripts/fetch_data.py      # the catalogue and NLTK resources
+uv run python -m fashion_search.corpus   # the product records
+uv run python -m fashion_search.web      # then open http://127.0.0.1:8088
 ```
 
-`JUPYTER_PREFER_ENV_PATH=1` makes Jupyter use the project's Python kernel even
-if you have a global `python3` kernel pointing at another Python (on Windows
-PowerShell, run `$env:JUPYTER_PREFER_ENV_PATH=1` first). In VS Code, pick the
-`.venv` interpreter as the notebook kernel instead.
+## Documentation
 
-`uv sync` uses the exact versions in `uv.lock`, so everyone gets the same
-environment. Add dependencies with `uv add <package>` (or
-`uv add --dev <package>` for tools only used in development) and commit
-the updated `pyproject.toml` and `uv.lock`.
-
-For the LLM summaries, copy `.env.example` to `.env` and add a
-[Groq API key](https://console.groq.com/keys) (free). Without one, the
-results page simply has no summary and everything else still works.
-
-## Running the search engine
-
-Build the product records first, and again whenever `corpus.py` changes,
-since every part reads them from `data/processed/products.parquet`:
-
-```bash
-uv run python -m fashion_search.corpus
-```
-
-To use the search engine in the browser, start the web app and open
-<http://127.0.0.1:8088>:
-
-```bash
-uv run python -m fashion_search.web            # add --debug to reload on code changes
-```
-
-It has a search page, a results page (with the LLM summary), a page per
-product and an analytics dashboard at `/dashboard`, all in the same look
-(pictures first, black type on white, and a layout that also works on a
-phone). The Part 4 report's appendix shows every page. Usage data is kept in
-memory, so it starts empty every time the app starts. To see the dashboard
-with data straight away, add simulated visitors at start-up (they go through
-the real pages, with made-up browsers, times and clicks, and the dashboard
-says how many visitors are simulated):
-
-```bash
-uv run python -m fashion_search.web --demo 60  # 60 simulated visitors over the last 7 days
-```
-
-The app records every page view, search and product opened, with the
-visitor's browser, OS and device, their visits (a new one after 30 minutes
-without activity), missions (consecutive searches sharing a word) and the
-time spent on each product page. `analytics.py` documents the data model.
-
-Then run a part's notebook top to bottom (`notebooks/part_N.ipynb`). Each
-notebook produces the numbers and figures of its report.
-
-| Part | Notebook | Code |
-|---|---|---|
-| 1. Text processing and analysis | `part_1.ipynb` | `text.py` (pre-processing), `corpus.py` (product records) |
-| 2. Indexing and evaluation | `part_2.ipynb` | `index.py` (inverted index, AND matching), `ranking.py` (TF-IDF), `evaluation.py` (metrics) |
-| 3. Ranking and filtering | `part_3.ipynb` | `ranking.py` (TF-IDF baseline), `bm25.py`, `custom_score.py`, `word2vec.py` |
-| 4. RAG, user interface and web analytics | `part_4.ipynb` | `search.py` (search function), `rag.py` (LLM summaries), `analytics.py` (usage data), `web/` (Flask app) |
-
-## Running it in the browser, without a server
-
-`site/` holds a client-side version of the web app, so it can be served by any
-static host (no server, no API key and nothing to keep running). The same
-Flask app, templates and rankers run in the browser on WebAssembly with
-[Pyodide](https://pyodide.org/), and a small JavaScript shell passes the page
-views, the "Our pick" request and the dwell times to it.
-
-What would be slow or impossible in the browser is done in advance by
-`scripts/build_site.py`: the inverted index, the word vectors (gensim does not
-run on WebAssembly) and 60 simulated visitors, so the dashboard has data from
-the start. The script also checks that every ranker gives exactly the same
-ranking as the original code. The "Our pick" box works with the visitor's own
-Groq key, which stays in their browser.
-
-```bash
-uv run python scripts/build_site.py      # writes _site/ (needs the data and product records, see above)
-python3 -m http.server -d _site 8000     # then open http://localhost:8000
-```
-
-The first visit downloads about 30 MB (Python, pandas and the catalogue) and
-takes around ten seconds to start, then each search takes a fraction of a
-second.
-
-The [live version](https://uripont.github.io/urban-outfinders/) is this build:
-it is attached to the latest release as `site.zip`, and
-`.github/workflows/pages.yml` deploys it to GitHub Pages when a release is
-published.
-
-## Package usage
-
-The package can also be used directly, for example to search and evaluate
-one query:
-
-```python
-from fashion_search import corpus, evaluation
-from fashion_search.ranking import SearchEngine
-
-engine = SearchEngine(corpus.load_corpus())        # builds the inverted index
-print(engine.results("men slim jeans blue", k=5))  # top 5 with title, brand and TF-IDF score
-
-labels = evaluation.load_labels("data/validation_labels.csv")[2]
-ranked = [pid for pid in engine.search("men slim jeans blue") if pid in labels]
-print(evaluation.evaluate({2: (ranked, labels)}))  # P@K, R@K, AP@K, F1@K, NDCG@K
-```
-
-`evaluation.py` also has `mean_average_precision` and `mean_reciprocal_rank`
-for several queries at once. The test queries' relevance labels are in
-`data/test_labels.csv` (`part_2.ipynb` only writes a draft of that file when
-it does not exist, so re-running it keeps the hand judgements).
-
-**Windows, path with accents:** if the project path contains a character such
-as `é`, Python 3.12 cannot read the path that `uv sync` installs and reports
-`No module named 'fashion_search'`. Run commands from the repository root with
-`src` on the path (the notebooks already add it):
-
-```powershell
-$env:PYTHONPATH="src"; uv run python -m fashion_search.corpus
-```
-
-## Reports
-
-Each part of the project has a LaTeX report in `reports/part-N/`, built
-with [Tectonic](https://tectonic-typesetting.github.io/en-US/install.html)
-(one binary that downloads the LaTeX packages it needs on the first build):
-
-```bash
-brew install tectonic                  # macOS (see the link above for Windows and Linux)
-tectonic reports/part-1/main.tex       # writes reports/part-1/main.pdf
-```
-
-Notebooks save their figures into `reports/part-N/figures/`, so the report
-always shows what the code produced. Built PDFs (`main.pdf`) are git-ignored,
-and the delivered version of each report is kept next to its source as
-`part-N.pdf`.
-
-## Data
-
-`fashion_products_dataset.json` holds 28,080 products (title, description,
-brand, category, product details, seller, prices, discount, rating, stock).
-It is published as an asset of the `data-v1` release and is not tracked
-in git. `data/validation_labels.csv` holds relevance judgements for two
-reference queries, and `data/test_labels.csv` our own judgements for the
-test queries.
+| Guide | What it covers |
+| --- | --- |
+| [Setup](docs/setup.md) | Installing, the data, the notebooks, the Groq key for the LLM summaries |
+| [Web app](docs/web-app.md) | Running the app, what it records, simulated visitors for the dashboard |
+| [Browser version](docs/browser-version.md) | How the app runs on WebAssembly, building and publishing it |
+| [Using the package](docs/package.md) | Which module does what, searching and evaluating from Python |
+| [Reports](docs/reports.md) | Building the LaTeX reports |
 
 ## Project layout
 
 ```
 src/fashion_search/   search engine package
 scripts/              setup scripts and the build of the browser version
-site/                 browser version of the web app (Pyodide), see above
+site/                 browser version of the web app (Pyodide)
 notebooks/            one notebook per part, read alongside its report
 reports/              LaTeX reports, one folder per part
 presentations/        talks given on the topic, with their figures' source
 data/                 downloaded data (git-ignored, except the labels)
-docs/assets/          logo and demo GIF for this README
-.github/workflows/     deploys the browser version to GitHub Pages
+docs/                 guides, plus the logo and demo GIF for this README
+.github/workflows/    deploys the browser version to GitHub Pages
 ```
 
 ## License
