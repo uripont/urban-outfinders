@@ -28,7 +28,7 @@
 
 In this final part we turn the search engine of Parts~1 to~3 into a web application. Users type a query in a search box, get the products ranked by any of the Part~3 rankers (the custom score by default), read a short recommendation written by a LLM from those results, and can afterwards open a page with all the details of a product. Meanwhile, the app records how it is used, and a dashboard shows these statistics.
 
-The code is at \url{https://github.com/uripont/IRWA-2026-u213930-u213920-u215106}, tag \texttt{IRWA-2026-part-4}. The search function is in \path{search.py}, the LLM summaries in \path{rag.py}, the usage data in \path{analytics.py} and the Flask app in \path{web/}, all inside the \path{fashion_search} package. The README explains how to start the app (\texttt{uv run python -m fashion\_search.web}) and \path{notebooks/part_4.ipynb} produces the numbers and examples in this report.
+The code is at \url{https://github.com/uripont/urban-outfinders}, tag \texttt{IRWA-2026-part-4}. The search function is in \path{search.py}, the LLM summaries in \path{rag.py}, the usage data in \path{analytics.py} and the Flask app in \path{web/}, all inside the \path{fashion_search} package. The README explains how to start the app (\texttt{uv run python -m fashion\_search.web}) and \path{notebooks/part_4.ipynb} produces the numbers and examples in this report.
 
 \section{Search engine for the web}
 \subsection{Search function}

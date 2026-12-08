@@ -21,7 +21,7 @@
 
 In this part we add three new ways of ranking the results of our search engine, on top of the TF-IDF ranking of Part~2: BM25, a custom score of our own that also uses the rating, the discount and the stock of each product, and Word2Vec with cosine similarity. All of them rank the same products, the ones that match every query word, so we can compare how each one orders the results on the five test queries of Part~2.
 
-The code is at \url{https://github.com/uripont/IRWA-2026-u213930-u213920-u215106}, tag \texttt{IRWA-2026-part-3}. The new rankers are in \path{bm25.py}, \path{custom_score.py} and \path{word2vec.py} inside the \path{fashion_search} package, and \path{notebooks/part_3.ipynb} runs them and produces every number and table in this report. The README explains how to reproduce them.
+The code is at \url{https://github.com/uripont/urban-outfinders}, tag \texttt{IRWA-2026-part-3}. The new rankers are in \path{bm25.py}, \path{custom_score.py} and \path{word2vec.py} inside the \path{fashion_search} package, and \path{notebooks/part_3.ipynb} runs them and produces every number and table in this report. The README explains how to reproduce them.
 
 \section{Retrieval setup}
 % Introduce the catalogue, searchable fields, preprocessing and the five Part 2
