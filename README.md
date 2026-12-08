@@ -169,7 +169,7 @@ ranking as the original code. The "Our pick" box works with the visitor's own
 Groq key, which stays in their browser.
 
 ```bash
-uv run python scripts/build_site.py      # writes _site/ (needs the data from Getting started)
+uv run python scripts/build_site.py      # writes _site/ (needs the data and product records, see above)
 python3 -m http.server -d _site 8000     # then open http://localhost:8000
 ```
 
