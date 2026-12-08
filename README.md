@@ -177,8 +177,10 @@ The first visit downloads about 30 MB (Python, pandas and the catalogue) and
 takes around ten seconds to start, then each search takes a fraction of a
 second.
 
-The [live version](https://uripont.github.io/urban-outfinders/) is this build,
-published from the `gh-pages` branch with GitHub Pages.
+The [live version](https://uripont.github.io/urban-outfinders/) is this build:
+it is attached to the latest release as `site.zip`, and
+`.github/workflows/pages.yml` deploys it to GitHub Pages when a release is
+published.
 
 ## Package usage
 
@@ -247,6 +249,7 @@ reports/              LaTeX reports, one folder per part
 presentations/        talks given on the topic, with their figures' source
 data/                 downloaded data (git-ignored, except the labels)
 docs/assets/          logo and demo GIF for this README
+.github/workflows/     deploys the browser version to GitHub Pages
 ```
 
 ## License
