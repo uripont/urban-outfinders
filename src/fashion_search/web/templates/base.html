@@ -54,22 +54,34 @@
         const images = JSON.parse(img.dataset.images);
         if (images.length < 2) continue;
         const target = img.closest("a") || img;
-        let timer, shown = 0;
-        // Cross-fade: the next picture fades in on a copy above the current one, which then takes its place.
+        // Cross-fade between two stacked copies of the picture: the hidden one loads the next
+        // picture, then both fade at once. Nothing is swapped or removed after a fade, so there
+        // is no flicker, and leaving mid-fade simply turns the same fade back.
+        const layer = Object.assign(img.cloneNode(), {className: "fade-layer", alt: ""});
+        layer.removeAttribute("data-images");
+        layer.setAttribute("aria-hidden", "true");
+        img.after(layer);
+        img.classList.add("fade-base", "shown");
+        let front = img, timer, shown = 0, ticket = 0;
         const fadeTo = src => {
-          target.querySelectorAll(".fade-layer").forEach(layer => { img.src = layer.src; layer.remove(); });
-          const layer = Object.assign(img.cloneNode(), {className: "fade-layer", src});
-          img.after(layer);
-          layer.decode().catch(() => {}).then(() => {
-            requestAnimationFrame(() => layer.classList.add("shown"));
-            setTimeout(() => { img.src = src; layer.remove(); }, 450);
-          });
+          const back = front === img ? layer : img, mine = ++ticket;
+          const url = new URL(src, location.href).href;
+          if (front.src === url) return;
+          const swap = () => {
+            if (mine !== ticket) return;  // a newer fade was asked for meanwhile
+            back.classList.add("shown");
+            front.classList.remove("shown");
+            front = back;
+          };
+          if (back.src === url) return swap();
+          back.src = src;
+          back.decode().catch(() => {}).then(swap);
         };
         const next = () => { shown = (shown + 1) % images.length; fadeTo(images[shown]); };
         target.addEventListener("mouseenter", () => {
-          images.forEach(src => { new Image().src = src; });  // preload, so the rotation does not flicker
+          images.forEach(src => { new Image().src = src; });  // preload, so the rotation does not wait
           next();
-          timer = setInterval(next, 1400);
+          timer = setInterval(next, 1600);
         });
         target.addEventListener("mouseleave", () => { clearInterval(timer); shown = 0; fadeTo(images[0]); });
       }

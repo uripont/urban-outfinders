@@ -102,9 +102,11 @@ select { padding: 8px 10px; border: 1px solid var(--line); background: #fff; bor
 .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .tile { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; background: var(--soft); text-decoration: none; }
 .tile img { width: 100%; height: 100%; object-fit: cover; }
-.fade-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 0.4s ease-in-out; }
-.fade-layer.shown { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .fade-layer { transition: none; } }
+/* Hover rotation (base.html): two stacked copies of a picture, cross-faded */
+.fade-base, .fade-layer { opacity: 0; transition: opacity 0.5s ease-in-out; }
+.fade-layer { position: absolute; inset: 0; }
+.fade-base.shown, .fade-layer.shown { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .fade-base, .fade-layer { transition: none; } }
 .tile span {
   position: absolute; left: 8px; right: 8px; bottom: 8px;
   padding: 8px 10px; background: #fff;
