@@ -1,0 +1,90 @@
+/* The demo's own pieces (about screen, strip, footer note), in the look of style.css. */
+
+/* The page starts and ends in black (strip and footer), so scrolling past either end
+   shows black too, not the white of the body. */
+html { background: var(--ink); }
+
+/* About screen: covers the app while it starts, and when reopened */
+.about {
+  position: fixed; inset: 0; z-index: 100; overflow-y: auto; overscroll-behavior: contain;
+  background: #fff; color: var(--ink);
+}
+.about[hidden] { display: none; }
+html.about-open body { overflow: hidden; }
+.about-inner { max-width: 760px; margin: 0 auto; padding: clamp(32px, 10vh, 96px) var(--gutter) 56px; }
+/* The shop's logo, centred over a rule, like a header for the page */
+.about-brand {
+  margin: 0 0 clamp(28px, 6vh, 48px); padding-bottom: 16px; border-bottom: 1px solid var(--ink);
+  text-align: center; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; text-transform: uppercase;
+}
+/* Two full-width lines on wide screens ("A search engine" / "running in your browser") */
+.about h1 {
+  margin: 0 0 20px; font-size: clamp(28px, 6.4vw, 46px); line-height: 1.02; font-weight: 800;
+  letter-spacing: -0.02em; text-transform: uppercase; overflow-wrap: anywhere;
+}
+.about h2 {
+  margin: 44px 0 12px; padding-top: 12px; border-top: 1px solid var(--ink);
+  font-size: 20px; font-weight: 800; letter-spacing: -0.01em;
+}
+.about p { line-height: 1.55; }
+.about-lead { margin: 0 0 28px; font-size: 17px; }
+.about-steps { list-style: none; margin: 0 0 20px; padding: 0; border-top: 1px solid var(--ink); }
+.about-steps li {
+  position: relative; display: flex; justify-content: space-between; gap: 16px; padding: 11px 0 13px;
+  border-bottom: 1px solid var(--line); color: var(--muted);
+}
+.about-steps li.active, .about-steps li.done { color: var(--ink); }
+.step-state { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.about-steps li.done .step-state { color: var(--ink); font-weight: 600; }
+/* The download bar, over the row's bottom line: it fills, then stays full */
+.step-bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; overflow: hidden; }
+.step-bar span {
+  display: block; height: 100%; background: var(--ink);
+  transform: scaleX(0); transform-origin: left; transition: transform 0.2s linear;
+}
+@media (prefers-reduced-motion: reduce) { .step-bar span { transition: none; } }
+.about-enter {
+  width: 100%; padding: 16px; border: 1px solid var(--ink); background: var(--ink); color: #fff;
+  font: inherit; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; cursor: pointer;
+}
+.about-enter:hover:not(:disabled) { background: var(--sale); border-color: var(--sale); }
+.about-enter:disabled { background: #fff; color: var(--muted); border-color: var(--line); cursor: progress; }
+.about-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.about-error { margin: 0 0 16px; padding: 12px 14px; background: var(--notice); border: 1px solid var(--line); }
+.about-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; }
+.about-links { margin: 32px 0 0; color: var(--muted); font-size: 13px; }
+
+.key-form label { display: block; margin: 16px 0 6px; font-weight: 600; font-size: 14px; }
+.key-row { display: flex; gap: 8px; }
+.key-row input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--ink); font: inherit; }
+.key-row button {
+  padding: 10px 16px; border: 1px solid var(--ink); background: var(--ink); color: #fff;
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.key-row button.secondary { background: #fff; color: var(--ink); }
+.key-row button[hidden] { display: none; }
+.key-status { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+
+/* The app's black strip, with what this copy is and the way to the about screen */
+.demo-strip { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 14px; }
+.strip-about {
+  padding: 0; border: 0; background: none; color: #fff; font: inherit;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.strip-about:hover { color: #ddd; }
+.strip-pick { color: #b5b5b5; font-weight: 400; }
+.strip-pick::before { content: "· "; }
+.strip-short { display: none; }
+@media (max-width: 599px) {
+  .strip-long { display: none; }
+  .strip-short { display: inline; }
+}
+
+/* The footer's note on how this copy runs */
+.footer-setup { margin: 14px 0 0; max-width: 34ch; line-height: 1.5; }
+
+/* While the worker computes a page */
+html.loading, html.loading * { cursor: progress !important; }
+html.loading main { opacity: 0.6; transition: opacity 0.2s ease 0.15s; }
+
+@media (min-width: 600px) { .about h1 .nowrap { white-space: nowrap; } }

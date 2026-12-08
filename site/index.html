@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Urban Outfinders</title>
+  <meta name="description" content="A fashion search engine whose Python web app runs entirely in your browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Ctext x='16' y='23' font-family='Helvetica,Arial,sans-serif' font-size='20' font-weight='800' fill='white' text-anchor='middle'%3EU%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="shell.css">
+</head>
+<body>
+  <!-- The about screen: shown while the app starts, and again from the strip or the footer. -->
+  <section id="about" class="about" aria-labelledby="about-title" data-shell>
+    <div class="about-inner">
+      <p class="about-brand">Urban Outfinders</p>
+      <h1 id="about-title">A search engine <span class="nowrap">running in your browser</span></h1>
+      <p class="about-lead">
+        A search engine for 28,080 fashion products, with its own index, four rankers, an LLM pick
+        and a usage dashboard. We built it for a course at our university, where the stack was
+        mandated (Python notebooks and a Flask app), and we are well aware that it is not production
+        ready. Still, we wanted anyone to be able to quickly try both our simple design for the shop
+        and our algorithms, without a rewrite for production and without paying for a server. So
+        here the server side runs client side: the Python web app (Flask, pandas and NLTK) runs on
+        WebAssembly with <a href="https://pyodide.org/" target="_blank" rel="noopener">Pyodide</a>,
+        and every search, ranking and page is computed on your device. It is a sort of toy, but what
+        you interact with are our real algorithms.
+      </p>
+
+      <ol class="about-steps" aria-live="polite">
+        <li data-step="python">Python runtime</li>
+        <li data-step="packages">pandas, NumPy, NLTK and Flask</li>
+        <li data-step="data">Catalogue, index and word vectors</li>
+        <li data-step="app">Web app</li>
+      </ol>
+      <p class="about-error" hidden></p>
+      <button id="enter" class="about-enter" type="button" disabled>Loading…</button>
+      <p class="about-note">The first visit downloads about 30 MB. After that, your browser keeps most of it.</p>
+
+      <h2>AI pick (optional)</h2>
+      <p>
+        On a results page, the <strong>Our pick</strong> box asks an LLM to recommend one product
+        from the results. Without a server to keep an API key, it needs your own free key from
+        <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com</a>.
+        The key stays in this browser and is only sent to api.groq.com, with the prompt.
+      </p>
+      <form id="key-form" class="key-form" autocomplete="off">
+        <label for="key-input">Groq API key</label>
+        <div class="key-row">
+          <input id="key-input" type="password" spellcheck="false" placeholder="gsk_…">
+          <button type="submit">Save</button>
+          <button type="button" id="key-remove" class="secondary" hidden>Remove</button>
+        </div>
+        <p id="key-status" class="key-status">AI pick is off.</p>
+      </form>
+
+      <h2>What runs where</h2>
+      <ul class="about-list">
+        <li><strong>In your browser:</strong> query processing, the four rankers (custom score, BM25, TF-IDF and Word2Vec), every page and the analytics of your visit.</li>
+        <li><strong>Computed in advance:</strong> the inverted index, the word vectors and 60 simulated visitors, so the dashboard has data from the start.</li>
+        <li><strong>Elsewhere:</strong> product pictures load from the original store, and the AI pick goes to Groq only if you add a key.</li>
+      </ul>
+      <p class="about-links">
+        <a href="https://github.com/uripont/urban-outfinders" target="_blank" rel="noopener">Source code and reports</a>
+        · Information Retrieval and Web Analytics, Universitat Pompeu Fabra, 2026
+      </p>
+    </div>
+  </section>
+
+  <script src="shell.js"></script>
+</body>
+</html>

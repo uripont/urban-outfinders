@@ -31,3 +31,6 @@ reports/*/build/
 *.out
 *.synctex.gz
 *.toc
+
+# Client-side demo (built by scripts/build_site.py)
+_site/
